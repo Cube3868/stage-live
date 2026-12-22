@@ -63,15 +63,72 @@ try {
       );
       assert(await page.locator("#note").innerText());
     }
+    await page.evaluate((i) => {
+      for (const tr of songsData[i].tracks) {
+        if (tr[1] === 2) {
+          for (const path of tr[3].strokes) {
+            if (path.some((e, j) => j && e[0] <= path[j - 1][0]))
+              throw Error("Simultaneous hits on one stick");
+          }
+        }
+        if (tr[1] > 1) continue;
+        const actions = new Set(tr.picks.map(([, f]) => f));
+        for (const [, f] of tr.frames) {
+          if (
+            actions.has(f) !== !!(f.strokes.length || f.hit[5]?.a === "tapping")
+          )
+            throw Error("Pick path disagrees with articulation");
+        }
+        for (const path of tr.digits) {
+          for (const [j, [time, g]] of path.entries()) {
+            if (!(g.until > time && g.until <= (path[j + 1]?.[0] ?? Infinity)))
+              throw Error("Overlapping finger contacts");
+          }
+        }
+      }
+    }, i);
     await click("play");
     await page.waitForTimeout(140);
     await click("play");
   }
   await page.locator("#list button").first().click();
+  await change("follow", 0);
   await jump(684);
   await snap("start");
   await click("closeup");
   await snap("frets");
+  // An out-of-order seek should reproduce the same hand and camera pose.
+  const stage = page.locator("#stage canvas:not(#roll)");
+  const capture = async () => {
+    await page.evaluate(
+      () =>
+        new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        ),
+    );
+    // Exclude the text overlays, which can differ in font antialiasing.
+    const { x, y, width, height } = await stage.boundingBox();
+    return page.screenshot({
+      clip: {
+        x: x + width * 0.3,
+        y: y + height * 0.12,
+        width: width * 0.4,
+        height: height * 0.7,
+      },
+    });
+  };
+  for (const view of ["closeup", "pick"]) {
+    await click(view);
+    const before = await capture();
+    await jump(1510);
+    assert(!before.equals(await capture()));
+    await jump(684);
+    assert(
+      before.equals(await capture()),
+      "Pose changed after seeking in " + view,
+    );
+  }
+  await click("closeup");
   await click("solo");
   await click("play");
   await page.waitForTimeout(460);

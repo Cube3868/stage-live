@@ -1,6 +1,6 @@
 {
   "name": "stage-live",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Offline 3D Guitar Pro player with animated hands, drums, tabs and a track mixer",
   "scripts": {
     "build": "node build.mjs",

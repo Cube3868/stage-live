@@ -2,8 +2,8 @@ let lever = stageGroup();
 rod(metal, V(0, 0, 0), V(2, 0, 2.9), 0.18);
 rod(metal, V(2, 0, 2.9), V(9, 1.6, 3.55), 0.16);
 rod(white, V(9, 1.6, 3.55), V(11.5, 2.2, 3.76), 0.31);
-function contact(e, neck) {
-  let [b, w, d] = motion(e, clamp((pos - e[0]) / e[1], 0, 1));
+function contact(e, neck, time = pos) {
+  let [b, w, d] = motion(e, clamp((time - e[0]) / Math.max(1, e[1]), 0, 1));
   let fretPos = clamp(e[3] + d, 0, 24);
   let x =
     fx(neck, fretPos) +
@@ -57,27 +57,119 @@ function smooth(u) {
   u = clamp(u, 0, 1);
   return u * u * (3 - 2 * u);
 }
-function anchorFor(frame) {
-  let centers = [];
+// Evaluate motion in score time, including when scrubbing or looping.
+// Open notes leave the wrist in place until the next fretted shape.
+function anchorFor(frame, time) {
+  let sum = 0,
+    count = 0;
   for (let i = 0; i < 4; i++) {
-    let g = frame.slots[i];
-    if (g) centers.push(position(g.a[0]).x - (1.5 - i) * 1.52);
+    const g = frame.slots[i];
+    if (!g) continue;
+    sum += contact(g.a[0], k, time)[0] - (1.5 - i) * 1.52;
+    count++;
   }
-  if (!centers.length) return fx(k, frame.home + 1.4);
-  return centers.reduce((a, b) => a + b) / centers.length;
+  return count ? sum / count : fx(k, frame.home + 1.4);
 }
-function slotPoint(frame, i, mid) {
-  let g = frame.slots[i];
-  if (!g)
-    return V(
-      mid + (1.5 - i) * 1.54,
-      cy(k) - 0.86 + 0.26 * Math.sin(i),
-      3.35 + 0.24 * Math.sin(i),
+function wristAt(time) {
+  const path = part.grips;
+  if (!path.length) return fx(k, 5.4);
+  const j = ix(path, time);
+  if (j < 0) return anchorFor(path[0][1], time);
+  const [start, a] = path[j],
+    x = anchorFor(a, time);
+  if (!path[j + 1]) return x;
+  const [end, b] = path[j + 1],
+    target = anchorFor(b, time);
+  const lead = Math.min(
+    (end - start) * 0.88,
+    Math.min(175, 95 + Math.abs(target - x) * 5),
+  );
+  return mix(x, target, smooth(1 - (end - time) / lead));
+}
+// A centered window eases the wrist into shifts without adding playback lag.
+function trackCenter(at, t, r) {
+  return (
+    (at(t - r) +
+      2 * at(t - r / 2) +
+      3 * at(t) +
+      2 * at(t + r / 2) +
+      at(t + r)) /
+    9
+  );
+}
+function digitPose(i, mid, manual) {
+  const path = part.digits[i],
+    j = ix(path, pos);
+  const [start, g] = manual ? [pos, manual.slots[i]] : path[j] || [];
+  const [end, h] = manual ? [] : path[j + 1] || [];
+  const rest = V(
+    mid + (1.5 - i) * 1.54,
+    cy(k) - 0.58 + 0.32 * Math.sin(i),
+    3.03 + 0.21 * Math.sin(i),
+  );
+  let q = rest.clone(),
+    bar = 0,
+    tail = q.clone();
+  if (g || h) {
+    const first = g?.a[0],
+      next = h?.a[0],
+      same = g && h && g.f === h.f && first[2] === next[2];
+    const slide =
+      g &&
+      h &&
+      first[2] === next[2] &&
+      first[5]?.s > 0 &&
+      first[3] + first[5].d === next[3] &&
+      !bypass;
+    const leg = next?.[5]?.j;
+    const span = g && h ? end - start : Infinity;
+    const gap = g && h ? end - g.until : Infinity;
+    const reach = g && h ? Math.abs(g.f - h.f) : 0;
+    const travel = leg === "H" ? 62 : Math.min(190, 102 + reach * 10);
+    // Plant the lower note early for a pull-off. Keep a slide on the string.
+    const early = leg === "P" ? Math.min(78, span * 0.32) : 0;
+    const lead = Math.min(
+      span * 0.86 - early,
+      slide ? 30 : Math.min(travel, Math.max(45 + reach * 9, gap + 32)),
     );
-  let tip = position(g.a[0]);
-  tip.z = 1.57;
-  return tip;
+    const u = h ? smooth(1 - (end - pos - early) / lead) : 0;
+    const lift = g && !manual ? smooth((pos - g.until) / 104) : 0;
+    const hover = g && h ? smooth((gap - 55) / 145) * lift : lift;
+
+    const airborne = g && h ? hover * (1 - u) : g ? lift : 0;
+    // For long rests, return to a relaxed curl near the moving wrist.
+    const point = (group, last) => {
+      if (!group) return rest.clone();
+      let v = position(last ? group.a.at(-1) : group.a[0]);
+      v.z = 1.57;
+      return v;
+    };
+    const blend = (last) =>
+      point(g, last).lerp(rest, hover).lerp(point(h, last), u);
+    q = blend(false);
+    bar = mix(g?.a.length > 1 ? 1 - hover : 0, h?.a.length > 1 ? 1 : 0, u);
+    if (bar) tail = blend(true);
+    if (g && h && !same && !slide)
+      q.z += Math.sin(u * Math.PI) * 0.77 * (1 - airborne);
+    if (g && h && gap > 0) q.z += 0.44 * lift * (1 - hover) * (1 - u);
+  }
+  // A large position shift can take the wrist away before a note ends.
+  // Let the departing finger curl with it rather than stretch across the neck.
+  const reach = Math.abs(q.x - rest.x);
+  if (reach > 4.6 && !manual) {
+    const free = smooth(
+      Math.min(g ? pos - start : Infinity, h ? end - pos : Infinity) / 42,
+    );
+    const releasing = g ? smooth(1 - (g.until - pos) / 155) : 1;
+    const curl = free * releasing * smooth((reach - 4.6) / 4.5);
+    q.lerp(rest, curl);
+    bar *= 1 - curl;
+  }
+  const joint = V(q.x - 0.1 * (1.5 - i), q.y - 0.42, Math.max(q.z + 1.6, 3.25));
+  if (bar) joint.lerp(V(tail.x, tail.y - 0.42, q.z + 0.17), bar);
+  return { q, joint };
 }
+
 function articulation(frame) {
   let e = frame.hit,
     f = e[5] || {};
@@ -99,102 +191,148 @@ function fingerBass() {
   return k === 1 && /finger/i.test(part[0]);
 }
 function pickPose(frame, age) {
-  let e = frame.hit,
+  const e = frame.hit,
     F = bypass && !jam ? {} : e[5] || {},
-    p = frame.strokes,
-    dir = frame.stroke;
-  let tap = F.a === "tapping",
-    pluck = (fingerBass() || F.a === "popping") && !tap && !F.h,
+    p = frame.strokes;
+  const tap = F.a === "tapping",
     slap = F.a === "slapping";
-  let px = tap
+  const pluck = (fingerBass() || F.a === "popping") && !tap && !slap && !F.h;
+  const bare = tap || slap || pluck;
+  const px = tap
     ? position(e).x
     : F.h === "PH"
       ? bridge(k) + (scale(k) * 2 ** (-e[3] / 12)) / ratio(e)
       : bridge(k) +
-        (e[4] < 0 ? 3.5 : /acoustic/i.test(part[0]) ? 15 : pluck ? 11.4 : 6.7);
-  let attack = p[0] || e,
-    finish = p.at(-1) || e;
-  let stroke = p.length ? dir * smooth(age / 45) : 0;
-  if (F.r) stroke = Math.sin((age / Math.max(32, e[1] * F.r * 0.01)) * Math.PI);
-  let from = sy(k, attack[2], px),
-    to = sy(k, finish[2], px);
-  let y =
-    mix(from, to, clamp(age / Math.max(1, frame.spread), 0, 1)) - stroke * 0.69;
-  if (tap) y = position(e).y;
-  let z =
+        (e[4] < 0
+          ? 3.5
+          : /acoustic/i.test(part[0])
+            ? 15
+            : pluck || slap
+              ? 11.4
+              : 6.7);
+  // Visit every string at its scheduled attack, including skipped strings.
+  const step =
+    p.length > 1 && frame.spread
+      ? clamp(age / frame.spread, 0, 1) * (p.length - 1)
+      : 0;
+  const index = Math.floor(step),
+    a = p[index] || e,
+    b = p[index + 1] || a;
+  const after = Math.max(0, age - frame.spread);
+  const release = tap
+    ? Math.max(0, age - e[1] + Math.min(45, e[1] * 0.25))
+    : after;
+  let stroke =
+    tap || slap ? 0 : (pluck ? -1 : frame.stroke) * smooth(after / 49);
+  if (F.r)
+    stroke = Math.sin((after / Math.max(32, e[1] * F.r * 0.01)) * Math.PI);
+  const y = tap
+    ? position(e).y
+    : sy(k, mix(a[2], b[2], step - index), px) - stroke * (pluck ? 0.29 : 0.69);
+  const z =
     1.3 +
-    (!p.length && !tap ? 1.48 : 0) +
-    smooth((age - frame.spread) / 90) * 0.55;
-  if (F.h === "PH") z -= 0.13;
-  return { px, y, z, stroke, tap, pluck, slap, F };
+    (slap ? 1.3 : tap ? 0.98 : F.r ? 0.16 : 0.62) * smooth(release / 92) -
+    (F.h === "PH" ? 0.13 : 0);
+  const which = tap || frame.pickNo % 2 ? 0 : 1;
+  return {
+    px,
+    y,
+    z,
+    stroke,
+    tap,
+    pluck,
+    slap,
+    bare,
+    which,
+    curl: smooth(after / 78),
+    F,
+  };
 }
-function pickHand(frame, next, delta, rem, span) {
-  let p = pickPose(frame, delta),
+function pickingAt(time, manual) {
+  const path = part.picks,
+    j = ix(path, time);
+  const [start, frame] = manual
+    ? [manual.hit[0], manual]
+    : path[j] || path[0] || part.frames[0];
+  const age = Math.max(0, time - start);
+  const p = pickPose(frame, age);
+  if (time < start) p.z += 1.2 * smooth((start - time) / 120);
+  if (manual || j < 0 || !path[j + 1]) return { p, n: p, u: 0, x: p.px };
+  const [end, next] = path[j + 1],
     n = pickPose(next, 0);
-  // Leave the pick over the last plucked string during left-hand legato.
-  if (!frame.strokes.length && !p.tap && frame.lastPicked) {
-    let held = pickPose(frame.lastPicked, 80);
-    p.px = held.px;
-    p.y = held.y;
-    p.z = held.z + 0.35;
-  }
-  if (!next.strokes.length && !n.tap) {
-    n.px = p.px;
-    n.y = p.y;
-    n.z = p.z + 0.16;
-  }
-  let prepare =
-    next === frame ? 0 : smooth(1 - rem / Math.min(155, span * 0.57));
-  let sweep = Math.sin(prepare * Math.PI);
-  let x = mix(p.px, n.px, prepare),
-    y = mix(p.y, n.y, prepare),
-    z = mix(p.z, n.z, prepare) + sweep * (p.F.j ? 0.29 : 0.8);
-  let rotary = -p.stroke * 0.112 * (1 - prepare);
-  let hand = p.pluck || p.tap || p.slap;
-  pick.visible = !hand;
-  pick.material = p.F.h ? hot[2] : acc[k];
+  const span = end - start - frame.spread;
+  const lead = Math.min(
+    span * 0.78,
+    105 + Math.abs(n.px - p.px) * 7 + Math.abs(n.y - p.y) * 9,
+  );
+  const u = smooth(1 - (end - time) / lead);
+  return { p, n, u, x: mix(p.px, n.px, u) };
+}
+function pickingFinger(p, i, x) {
+  if (!p.bare)
+    return i === 0 ? V(1.3, 0.62, 0.45) : V(x + 0.4, -0.33 - i * 0.1, 1.12);
+  if (i === p.which && !p.slap)
+    return V(
+      1.93,
+      p.tap ? 0 : 1.02 * p.curl,
+      0.11 + (p.tap ? 0 : 0.62 * p.curl),
+    );
+  return V(x + 0.54, -0.72, i < 2 ? 1.58 : 1.07);
+}
+function pickingThumb(p) {
+  return p.slap
+    ? V(1.93, 0, 0.14)
+    : p.F.h === "PH"
+      ? V(1.67, 0.08, 0.12)
+      : V(1.96, 0.64, 0.7);
+}
+function pickHand(manual) {
+  const { p, n, u, x } = pickingAt(pos, manual);
+  const sweep = Math.sin(u * Math.PI);
+  const y = mix(p.y, n.y, u),
+    z =
+      mix(p.z, n.z, u) +
+      sweep * (0.65 + Math.min(1.35, Math.abs(p.px - n.px) * 0.06));
+  const rotary = -mix(p.stroke, n.stroke, u) * 0.112;
+  const grip = mix(+!p.bare, +!n.bare, u);
+  pick.visible = grip > 0;
+  pick.scale.setScalar(grip);
+  pick.material = (u < 0.5 ? p : n).F.h ? hot[2] : acc[k];
   right.rotation.z = rotary;
-  // Keep the transformed pick point on the string at the attack.
   right.position.set(
     x - 1.93 * Math.cos(rotary),
     y - 1.93 * Math.sin(rotary),
     z + 0.09,
   );
-  let which = p.tap ? 0 : frame.pickNo % 2 ? 0 : 1;
-  let curl = smooth(delta / 78) * (1 - prepare);
   for (let i = 0; i < 4; i++) {
-    let x = 0.64 - i * 1.26;
-    let q = i === 0 ? V(1.3, 0.62, 0.45) : V(x + 0.4, -0.33 - i * 0.1, 1.12);
-    if (hand) {
-      q = V(x + 0.54, -0.72, 1.07);
-      if (i === which && !p.slap)
-        q = V(1.93, p.tap ? 0 : 1.12 * curl, 0.11 + 0.58 * curl);
-      else if (i === 0 || i === 1) q.z += 0.51;
-    }
+    const base = 0.64 - i * 1.26;
+    const q = pickingFinger(p, i, base).lerp(pickingFinger(n, i, base), u);
+    // The knuckle follows the working finger as it extends.
     rightDigits[i](
-      V(x - 0.77, 2.94 - 0.25 * i, 3.98),
-      V(x + 0.68, 1.6 - 0.3 * i, 3.52),
+      V(base - 0.77, 2.94 - 0.25 * i, 3.98),
+      V(mix(base + 0.68, q.x, 0.39), 1.6 - 0.3 * i, 3.52),
       V(q.x + 0.19, q.y - 0.7, q.z + 1.37),
       q,
     );
   }
-  let tip = p.slap
-    ? V(1.93, 0, 0.14)
-    : p.F.h === "PH"
-      ? V(1.67, 0.08, 0.12)
-      : V(1.96, 0.64, 0.7);
-  rightThumb(V(1.15, 4.83, 3.85), V(2.96, 3.16, 3.13), V(2.71, 1.83, 1.8), tip);
+  rightThumb(
+    V(1.15, 4.83, 3.85),
+    V(2.96, 3.16, 3.13),
+    V(2.71, 1.83, 1.8),
+    pickingThumb(p).lerp(pickingThumb(n), u),
+  );
+  return x;
 }
+
 function playStrings(model) {
   let frames = part.frames,
     idx = ix(frames, pos),
     A = frames[Math.max(idx, 0)][1],
-    B = frames[idx + 1]?.[1] || A,
     e = A.hit;
   if (jam) {
     e = jam.e;
     idx = 0;
-    A = B = {
+    A = {
       slots: [null, null, { a: [e], f: e[3] }, null],
       home: e[3] - 2,
       notes: [e],
@@ -206,22 +344,18 @@ function playStrings(model) {
       pickNo: 1,
     };
   }
-  let rem = B.hit[0] - pos,
-    delta = pos - e[0],
-    span = rem + delta,
-    t = B === A || idx < 0 ? 0 : smooth(1 - rem / Math.min(152, span * 0.55));
-  let aMid = anchorFor(A),
-    bMid = anchorFor(B),
-    mid = mix(aMid, bMid, t),
+  const manual = jam ? A : null;
+  const delta = pos - e[0],
     y = cy(k);
-  let prev = idx < 0 ? [] : A.notes.filter((a) => pos - a[0] < ringFor(a));
-  hands.visible =
-    $("hands").classList.contains("on") &&
-    idx >= 0 &&
-    (prev.length || delta < e[1] + 480 || (B !== A && rem < 150));
+  const mid = manual ? anchorFor(A, pos) : trackCenter(wristAt, pos, 55);
+  const prev = idx < 0 ? [] : A.notes.filter((a) => pos - a[0] < ringFor(a));
+  hands.visible = $("hands").classList.contains("on");
   left.position.set(mid + 0.14, y - 6.08, -0.9);
   left.rotation.z =
-    -0.05 + clamp((aMid - bMid) * 0.013, -0.12, 0.12) * Math.sin(t * Math.PI);
+    -0.05 +
+    (manual
+      ? 0
+      : clamp((wristAt(pos - 44) - wristAt(pos + 44)) * 0.012, -0.12, 0.12));
   thumb(
     V(mid + 2.6, y - 4.2, -0.51),
     V(mid + 3.1, y - 2.42, -2.75),
@@ -229,53 +363,10 @@ function playStrings(model) {
     V(mid + 0.92, y + 1.48, -1.93),
   );
   fingers.forEach((finger, i) => {
-    let g = A.slots[i],
-      h = B.slots[i],
-      same = g && h && g.a.some((n) => h.a.includes(n));
-    if (!same && g && h && g.f === h.f && g.a[0][2] === h.a[0][2] && span < 550)
-      same = true;
-    let u = same ? 0 : t;
-    let pull =
-      h &&
-      !g &&
-      h.a.some(
-        (a) =>
-          a[5]?.j === "P" && A.notes.some((b) => a[2] === b[2] && b[3] > a[3]),
-      );
-    if (pull) u = smooth(1 - rem / Math.min(240, span) + 0.48);
-    if (!g && h && h.a.some((a) => a[5]?.j === "H"))
-      u = smooth(1 - rem / Math.min(57, span * 0.61));
-    let slide = g && h && g.a[0][5]?.s > 0 && g.a[0][5]?.d != null;
-    if (slide) u = 0;
-    if (g && !same && !slide) {
-      let release = Math.max(...g.a.map((a) => a[0] + ringFor(a)));
-      let window = h && Math.abs(g.f - h.f) > 2 ? 84 : 44;
-      u =
-        B === A
-          ? 0
-          : smooth(
-              1 -
-                rem /
-                  Math.min(
-                    span * 0.55,
-                    Math.max(window, B.hit[0] - release + 40),
-                  ),
-            );
-    }
-    let q = slotPoint(A, i, aMid).lerp(slotPoint(B, i, bMid), u);
-    let down = g && g.a.some((n) => prev.includes(n));
-    let lift = Math.sin(u * Math.PI) * 0.82;
-    if (!down && g && u < 0.98)
-      lift += (same && B !== A ? 0.23 : 0.84) * (1 - u);
-    q.z += lift;
-    let x = mid + (1.5 - i) * 1.47,
-      root = V(x, y - 3.94, -0.02);
-    // Finger joints curl toward the palm. A barre flattens the final joint.
-    let barre = g && g.a.length > 1 && down;
-    let end = barre ? position(g.a.at(-1)) : q;
-    let joint = barre
-      ? V(end.x, end.y - 0.42, 1.74)
-      : V(q.x - 0.1 * (1.5 - i), q.y - 0.42, Math.max(q.z + 1.6, 3.25));
+    const g = A.slots[i];
+    const { q, joint } = digitPose(i, mid, manual);
+    const down = g && g.a.some((n) => prev.includes(n)) && q.z < 2;
+    const root = V(mid + (1.5 - i) * 1.47, y - 3.94, -0.02);
     let v = joint.clone().sub(root),
       length = v.length();
     let normal = V(-0.14 * (1.5 - i), -v.z, v.y).normalize();
@@ -287,13 +378,10 @@ function playStrings(model) {
     finger(root, bend, joint, q);
     let pin = fingerPins[i];
     pin.visible =
-      view === 1 &&
-      !!down &&
-      u < 0.55 &&
-      $("fingerGuide").classList.contains("on");
+      view === 1 && !!down && $("fingerGuide").classList.contains("on");
     if (pin.visible) pin.position.copy(joint).add(V(0, -0.15, 0.37));
     tips[i].position.copy(q);
-    tips[i].visible = !!down && u < 0.55;
+    tips[i].visible = !!down;
     tips[i].material = acc[k];
   });
   let F = bypass && !jam ? {} : e[5] || {},
@@ -301,9 +389,18 @@ function playStrings(model) {
   lever.visible = k === 0 && !!(F.w || (jam && arm < 0)) && delta < e[1] + 350;
   lever.position.set(bridge(k), y - 2, 1.3);
   lever.rotation.y = -arm * 0.021;
-  pickHand(A, B, delta, rem, span);
-  let hint = mix(aMid, bMid, t);
-  if (view === 2) hint = pickPose(A, delta).px;
+  const pickX = pickHand(manual);
+  // Use a longer window for the lens. Keep the contact inside a zoomed view.
+  let hint = view === 2 ? pickX : mid;
+  if (view && !manual) {
+    const center = trackCenter(
+      view === 2 ? (t) => pickingAt(t).x : wristAt,
+      pos,
+      145,
+    );
+    const margin = (view === 2 ? 6 : 4) / zoom;
+    hint = clamp(center, hint - margin, hint + margin);
+  }
   if (
     $("fingerGuide").classList.contains("on") &&
     hands.visible &&
@@ -400,7 +497,7 @@ function draw() {
     cam.aspect = ww / hh;
     cam.updateProjectionMatrix();
   }
-  micro = !!song?.micro;
+  micro = microSong();
   extended = k < 2 && part[2].length === (k ? 5 : 7);
   let mod = micro
     ? 2
@@ -428,9 +525,9 @@ function draw() {
     width = k || micro ? 118 : 101;
     height = micro ? 54 : 44;
     if (view) {
-      aim = V(x, cy(k) + (view === 1 ? -1 : 1), 1);
-      width = 34;
-      height = 24;
+      aim = V(x, cy(k) + (view === 1 ? -2.6 : 2.8), 1);
+      width = 30;
+      height = 21;
       tilt = view === 1 ? 0.35 : -0.4;
       yaw = view === 1 ? 0.13 : 0.55;
     }

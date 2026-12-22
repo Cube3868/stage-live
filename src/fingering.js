@@ -15,10 +15,10 @@ function planTrack(tr) {
     lastPick = -999,
     stroke = 1,
     pickNo = 0,
-    prevRows = [],
-    prior = [];
+    prevRows = [];
   let grid = microSong() ? 0.5 : 1;
   if (!events.length) return;
+  const released = new Set();
   for (let p = 0; p < events.length;) {
     let time = events[p][0],
       start = p;
@@ -30,6 +30,18 @@ function planTrack(tr) {
       frets = notes
         .filter((e) => e[3] > 0 && e[5]?.a !== "tapping")
         .sort((a, b) => a[3] - b[3] || a[2] - b[2]);
+    // Ringing tails can overlap a jump to another position. Preserve the
+    // sound, but release a distant old contact instead of spanning two grips.
+    const attacks = frets.filter((e) => e[0] === time);
+    frets = frets.filter((e) => {
+      if (released.has(e)) return false;
+      if (e[0] === time) return true;
+      if (attacks.some((a) => Math.abs(fx(type, a[3]) - fx(type, e[3])) > 14)) {
+        released.add(e);
+        return false;
+      }
+      return true;
+    });
     let shapes = [];
     for (let e of frets) {
       let u = shapes.at(-1);
@@ -186,11 +198,36 @@ function planTrack(tr) {
       for (let e of frame.slots[i]?.a || []) e.finger = i + 1;
     choice = choice.parent;
   }
-  let picked = null;
-  for (let [, frame] of frames) {
-    if (frame.strokes.length) picked = frame;
-    else frame.lastPicked = picked;
-  }
+  // Compile independent paths. A hammer-on doesn't restart a pick stroke,
+  // and a note on another string doesn't reset a resting finger's travel.
+  tr.picks = frames.filter(
+    ([, f]) => f.strokes.length || f.hit[5]?.a === "tapping",
+  );
+  tr.grips = frames.filter(([, f]) => f.slots.some(Boolean));
+  tr.digits = [0, 1, 2, 3].map((i) => {
+    let path = [];
+    for (let j = 0; j < frames.length; j++) {
+      const [time, frame] = frames[j],
+        g = frame.slots[i];
+      if (!g) continue;
+      const old = path.at(-1)?.[1];
+      const end = Math.min(
+        frames[j + 1]?.[0] ?? Infinity,
+        Math.max(...g.a.map((e) => e[0] + ringFor(e))),
+      );
+      if (
+        old &&
+        old.a.length === g.a.length &&
+        old.a.every((e, n) => e === g.a[n])
+      ) {
+        old.until = end;
+      } else {
+        g.until = end;
+        path.push([time, g]);
+      }
+    }
+    return path;
+  });
   tr.frames = frames;
 }
 function handGroup(t) {

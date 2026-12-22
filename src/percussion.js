@@ -244,8 +244,8 @@ $("drums").onclick = () => {
 };
 function allocate(a) {
   if (a.assigned) return;
-  let times = [-999, -999],
-    last = [1, 5];
+  const times = [-999, -999];
+  a.strokes = [[], []];
   for (let i = 0; i < a.length; i++) {
     let e = a[i],
       m = e[2],
@@ -257,27 +257,18 @@ function allocate(a) {
     if (times[h] === e[0]) continue;
     e.hand = h;
     times[h] = e[0];
-    last[h] = p;
+    a.strokes[h].push(e);
   }
   a.assigned = true;
 }
 function moveSticks(a) {
   allocate(a);
-  let last = ix(a, pos),
-    hits = Array(17).fill(null),
-    strike = [null, null],
-    future = [null, null];
-  for (
-    let i = Math.max(0, last - 100);
-    i < Math.min(a.length, last + 42);
-    i++
-  ) {
+  const last = ix(a, pos),
+    hits = Array(17).fill(null);
+  for (let i = Math.max(0, last - 100); i <= last; i++) {
     let e = a[i],
       p = piece(e[2]);
-    if (i <= last) hits[p] = e;
-    if (e.hand == null) continue;
-    if (i <= last) strike[e.hand] = e;
-    else if (!future[e.hand]) future[e.hand] = e;
+    hits[p] = e;
   }
   for (let pad of pads) pad.flash.visible = false;
   for (let [i, e] of hits.entries()) {
@@ -301,29 +292,29 @@ function moveSticks(a) {
   });
   sticks.forEach(({ o, tip, sign }, i) => {
     o.visible = tip.visible = $("hands").classList.contains("on");
-    let e = strike[i],
-      n = future[i],
-      t = e?.[0] ?? -900,
-      u = n?.[0] ?? pos + 450,
-      p = e ? piece(e[2]) : 1 + i,
-      q = n ? piece(n[2]) : p,
-      b = pads[p],
-      c = pads[q],
-      f = clamp((pos - t) / Math.max(1, u - t), 0, 1);
-    f = f * f * (3 - 2 * f);
-    let lift = clamp(
-      Math.min(pos - t, u - pos) / Math.min(115, (u - t) * 0.51),
-      0,
-      1,
+    // Follow this stick's own hits even through long kick rolls and rests.
+    const path = a.strokes[i],
+      j = ix(path, pos),
+      e = path[j],
+      n = path[j + 1];
+    const t = e?.[0] ?? (n?.[0] ?? 0) - 480,
+      u = n?.[0] ?? t + 480;
+    const b = pads[e ? piece(e[2]) : 1 + i],
+      c = n ? pads[piece(n[2])] : b;
+    const f = smooth((pos - t) / (u - t));
+    const since = e ? pos - t : Infinity,
+      remaining = n ? u - pos : Infinity;
+    const rise = Math.min(110, (u - t) * 0.49);
+    const lift = Math.sin(
+      Math.PI * 0.5 * clamp(Math.min(since, remaining) / rise, 0, 1),
     );
-    let v = V(
+    const energy = mix(e?.[4] ?? 9, n?.[4] ?? 9, f);
+    const idle = 2.5 * smooth((Math.min(since, remaining) - 150) / 140);
+    const v = V(
       mix(b.x, c.x, f) - sign * 1.22,
       mix(b.y, c.y, f) - 1.9,
-      mix(b.z, c.z, f) + 0.38 + lift * (2 + (5 * (n?.[4] || 10)) / 12),
+      mix(b.z, c.z, f) + 0.38 + lift * (2 + (5 * energy) / 12) + idle,
     );
-    if (!e || (pos - t > 240 && u - pos > 240)) {
-      v.z += 2.5;
-    }
     let dir = v
       .clone()
       .sub(V(sign * 9, -30, 16))
