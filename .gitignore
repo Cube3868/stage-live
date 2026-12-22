@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.DS_Store
+.env
+.env.*
+*.log
+*.gp
+*.gp3
+*.gp4
+*.gp5
+*.gpx
+*.mp3
+*.wav
+!examples/Glass Circuit.gp5
+!tests/relay.gp4
+!examples/Low Orbit.gp5
+!examples/Copper Rain.gp5
+!examples/Fault Lines.gp5

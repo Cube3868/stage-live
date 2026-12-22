@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.gp5 binary
+*.gp4 binary
+*.png binary
+*.ogg binary
+*.m4a binary

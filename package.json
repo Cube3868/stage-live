@@ -1,0 +1,27 @@
+{
+  "name": "stage-live",
+  "version": "1.0.0",
+  "description": "Offline 3D Guitar Pro player with animated hands, drums, tabs and a track mixer",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/score.test.mjs tests/catalog.test.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "format": "prettier --write src/*.js src/*.mjs *.mjs tests/*.mjs",
+    "library": "node build.mjs --library",
+    "inspect": "node inspect.mjs"
+  },
+  "keywords": [],
+  "author": "Cube3868",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@coderline/alphatab": "1.9.0",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3"
+  },
+  "repository": "github:Cube3868/stage-live"
+}

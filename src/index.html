@@ -1,0 +1,1207 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Stage Live</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #121314;
+      color: #f1eee5;
+      font:
+        14px Arial,
+        sans-serif;
+      --a: #ff784a;
+      --dim: #a6a9ab;
+      --border: #343638;
+      --teal: #7ae4ce;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 255px 1fr;
+      max-width: 1920px;
+      margin: auto;
+    }
+    aside {
+      height: 100dvh;
+      position: sticky;
+      top: 0;
+      overflow: auto;
+      padding: 24px 14px;
+      background: #191a1c;
+      border-right: 1px solid var(--border);
+      scrollbar-width: thin;
+    }
+    article {
+      min-width: 0;
+    }
+    button,
+    select,
+    .file {
+      color: inherit;
+      cursor: pointer;
+      font: 600 13px Arial;
+      background: #25272a;
+      border: 1px solid #404244;
+      border-radius: 7px;
+      padding: 9px 12px;
+    }
+    button:hover,
+    select:hover,
+    .file:hover {
+      border-color: #dad6ce;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    .row,
+    header,
+    footer,
+    nav,
+    .info,
+    .split {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .split,
+    header,
+    footer,
+    nav,
+    .info {
+      justify-content: space-between;
+    }
+    small,
+    .mono,
+    footer,
+    #note,
+    aside b {
+      font:
+        12px Consolas,
+        monospace;
+      letter-spacing: 0.04em;
+      color: var(--dim);
+    }
+    aside h2 {
+      margin: 0 10px 20px;
+      font: 900 22px Arial;
+      letter-spacing: -0.05em;
+    }
+    aside b {
+      display: block;
+      color: var(--teal);
+      margin: 19px 9px 6px;
+      font-size: 11px;
+    }
+    aside button {
+      width: 100%;
+      text-align: left;
+      background: none;
+      border: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      padding: 7px;
+      gap: 9px;
+      font-weight: 500;
+    }
+    aside button span {
+      flex: 1;
+    }
+    aside small {
+      font-size: 11px;
+    }
+    aside button.sel {
+      color: var(--a);
+      background: #362622;
+      border-color: #61392c;
+    }
+    aside button.sel small {
+      color: inherit;
+    }
+    h1 {
+      margin: 3px 0 0;
+      font-size: clamp(22px, 3vw, 42px);
+      letter-spacing: -0.045em;
+      line-height: 1.04;
+    }
+    header {
+      padding: 17px 3%;
+    }
+    #by {
+      color: var(--a);
+      font-weight: bold;
+    }
+    #stage {
+      height: clamp(335px, calc(100dvh - 496px), 900px);
+      position: relative;
+      background: radial-gradient(ellipse at 46% 40%, #383c40, #1b1d20 75%);
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+    #stage canvas {
+      cursor: grab;
+    }
+    nav,
+    .info {
+      position: absolute;
+      z-index: 1;
+      left: 3%;
+      right: 3%;
+      pointer-events: none;
+    }
+    nav {
+      top: 13px;
+    }
+    .info {
+      bottom: 12px;
+    }
+    nav button,
+    .info button,
+    .info select {
+      pointer-events: auto;
+      background: #111315ed;
+    }
+    button.on {
+      background: #ece9df;
+      color: #18191a;
+    }
+    #play,
+    #solo.on {
+      background: var(--a);
+      border-color: transparent;
+      color: #141516;
+    }
+    #play {
+      min-width: 86px;
+    }
+    #note {
+      background: #121416df;
+      padding: 9px;
+      border-radius: 5px;
+    }
+    section {
+      padding: 13px 3% 0;
+    }
+    input {
+      accent-color: var(--a);
+      width: 86px;
+    }
+    #seek {
+      flex: 1;
+      min-width: 75px;
+    }
+    #tab {
+      width: 100%;
+      height: 140px;
+      cursor: pointer;
+    }
+    #mix {
+      margin-bottom: 12px;
+    }
+    #mix button {
+      padding: 6px 10px;
+      font-size: 12px;
+      color: #828488;
+    }
+    #mix button.active {
+      background: #232e2c;
+      color: var(--teal);
+      border-color: #36534e;
+    }
+    #mix button.focus {
+      box-shadow: inset 0 -2px var(--a);
+    }
+    #timeline {
+      margin: 13px 0;
+    }
+    #bars {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 9px;
+    }
+    #bars button {
+      flex: 1;
+      padding: 5px 0;
+      background: linear-gradient(90deg, #85432e var(--p), #25272a var(--p));
+      font:
+        12px Consolas,
+        monospace;
+    }
+    #bars .here {
+      border-color: var(--a);
+    }
+    footer {
+      padding: 12px 3%;
+      border-top: 1px solid var(--border);
+    }
+    a {
+      color: inherit;
+    }
+    dialog {
+      background: #222527;
+      color: inherit;
+      border: 1px solid #4d5052;
+      border-radius: 12px;
+      width: min(510px, 95vw);
+      line-height: 1.55;
+      padding: 24px;
+    }
+    dialog::backdrop {
+      background: #000a;
+    }
+    #songs {
+      display: none;
+    }
+    #jump {
+      max-width: 210px;
+    }
+    #status {
+      color: var(--teal);
+      font-size: 12px;
+    }
+    #local {
+      padding: 7px 3%;
+    }
+    #local input {
+      width: 78px;
+    }
+    #local input[type="file"] {
+      width: 215px;
+    }
+    @media (max-width: 980px) {
+      main {
+        display: block;
+      }
+      aside {
+        display: none;
+      }
+      #songs {
+        display: block;
+        width: 100%;
+        flex-basis: 100%;
+      }
+      header {
+        padding: 11px 3%;
+      }
+      .hint {
+        display: none;
+      }
+      #stage {
+        height: clamp(288px, 43dvh, 465px);
+      }
+      button,
+      select {
+        padding: 8px;
+        font-size: 12px;
+      }
+      .row,
+      nav,
+      .split,
+      .info {
+        gap: 5px;
+      }
+      #mix {
+        overflow-x: auto;
+        flex-wrap: nowrap;
+        white-space: nowrap;
+      }
+      #jump {
+        max-width: 140px;
+      }
+      #tab {
+        height: 134px;
+      }
+      #note {
+        font-size: 11px;
+      }
+      #follow {
+        max-width: 145px;
+      }
+      #time {
+        font-size: 11px;
+      }
+      #help {
+        padding: 7px;
+      }
+      #status {
+        max-width: 240px;
+      }
+    }
+    @media (max-width: 560px) {
+      header h1 {
+        font-size: 23px;
+      }
+      #titlebox {
+        width: 100%;
+      }
+      #stage {
+        height: 302px;
+      }
+      #time {
+        width: 100%;
+      }
+      #note {
+        max-width: 96%;
+      }
+      #mix button {
+        padding: 7px;
+      }
+      #drive {
+        width: 60px;
+      }
+    }
+    [hidden] {
+      display: none !important;
+    }
+    #techrow,
+    #drill,
+    #pads {
+      margin: 0 0 10px;
+    }
+    #padkeys button {
+      touch-action: none;
+      user-select: none;
+      color: var(--teal);
+      min-width: 37px;
+    }
+    #stems button {
+      color: var(--d);
+      padding: 7px 10px;
+    }
+    #stems button.lit {
+      background: var(--d);
+      color: #15171a;
+      border-color: transparent;
+    }
+    #techrow button,
+    #techrow select,
+    #fills {
+      padding: 7px 10px;
+    }
+    #drums {
+      color: #ffd17b;
+    }
+    #drums.on {
+      background: #ffd17b;
+      color: #171819;
+    }
+    #badge {
+      color: #fff1cf;
+      background: #131416e6;
+      padding: 9px 12px;
+      border-radius: 6px;
+      position: absolute;
+      top: 61px;
+      left: 3%;
+      font:
+        600 13px Consolas,
+        monospace;
+      pointer-events: none;
+      border-left: 3px solid #ffbc58;
+    }
+    #badge small {
+      display: block;
+      margin-top: 5px;
+    }
+    #tab.dr {
+      height: 170px;
+    }
+    #stems {
+      gap: 5px;
+    }
+    #pads small {
+      letter-spacing: 0;
+    }
+    #tech {
+      max-width: 200px;
+    }
+    #drill small {
+      margin-left: auto;
+    }
+    #pads button.on {
+      color: #111;
+    }
+    #meter {
+      white-space: nowrap;
+    }
+    @media (max-width: 620px) {
+      #techrow button,
+      #techrow select,
+      #stems button,
+      #fills {
+        padding: 7px;
+        font-size: 11px;
+      }
+      #tech {
+        max-width: 138px;
+      }
+      #drill small {
+        display: none;
+      }
+      #badge {
+        font-size: 11px;
+        top: 51px;
+        padding: 6px 8px;
+      }
+      #badge small {
+        font-size: 10px;
+      }
+      #padkeys button {
+        min-width: 32px;
+      }
+      #techrow,
+      #drill {
+        gap: 4px;
+      }
+      #note {
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+      }
+      #jump {
+        max-width: 100px;
+      }
+      #speed {
+        max-width: 68px;
+      }
+    }
+    @media (min-width: 981px) {
+      #stage:has(+ section #drill:not([hidden])) {
+        height: clamp(295px, calc(100dvh - 496px), 900px);
+      }
+    }
+    @media (max-width: 620px) {
+      #stage:has(+ section #drill:not([hidden])) {
+        height: 276px;
+      }
+      #stems button {
+        padding: 7px 6px;
+      }
+      #drill {
+        margin-bottom: 8px;
+      }
+    }
+    @media (min-width: 981px) and (max-width: 1170px) {
+      #drill button,
+      #fills {
+        font-size: 11px;
+        padding: 7px;
+      }
+    }
+    @media (max-width: 620px) {
+      #stems {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        width: 100%;
+      }
+      #stems button {
+        white-space: nowrap;
+      }
+      #stems {
+        scrollbar-width: thin;
+      }
+      #drill {
+        max-width: 100%;
+      }
+    }
+    @media (max-width: 620px) {
+      #drill #stems {
+        display: contents;
+      }
+      #drill #fills {
+        width: calc(100% - 165px);
+        max-width: 195px;
+      }
+      #drill #stems button {
+        flex: auto;
+      }
+      #drill #stems button:nth-child(4) {
+        min-width: 40px;
+      }
+      #stage:has(+ section #drill:not([hidden])) {
+        height: 270px;
+      }
+    }
+    #quickWrap {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      background: #111315ed;
+      padding: 0 5px 0 10px;
+      height: 35px;
+      border-radius: 7px;
+      border: 1px solid #404244;
+    }
+    #quick,
+    #faders input {
+      cursor: pointer;
+      touch-action: pan-y;
+      accent-color: var(--color);
+      height: 27px;
+      margin: 0;
+    }
+    #quick {
+      width: 110px;
+    }
+    #quickWrap button,
+    .strip button {
+      background: transparent;
+      color: var(--color);
+      padding: 5px 1px;
+      border-color: transparent;
+      width: 45px;
+      font:
+        600 12px Consolas,
+        monospace;
+    }
+    #quickWrap button:hover,
+    .strip button:hover {
+      border-color: var(--color);
+    }
+    #panel {
+      margin-bottom: 12px;
+      border: 1px solid #404244;
+      background: #1b1e20;
+      border-radius: 9px;
+      padding: 10px 14px;
+    }
+    #panel .row button {
+      padding: 6px 10px;
+    }
+    #doneLevels {
+      color: var(--teal);
+    }
+    #faders {
+      display: grid;
+      gap: 4px 20px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+      margin: 8px 0;
+    }
+    .strip {
+      display: grid;
+      align-items: center;
+      gap: 8px;
+      grid-template-columns: 32% 1fr 46px;
+      padding: 4px 4px 4px 9px;
+      border-left: 3px solid transparent;
+      border-radius: 4px;
+      background: #222528;
+    }
+    .strip.selected {
+      border-left-color: var(--color);
+      background: #2c3033;
+    }
+    .strip label {
+      font-weight: bold;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .strip.quiet label {
+      color: #9fa3a7;
+    }
+    #faders input {
+      min-width: 0;
+      width: 100%;
+    }
+    #mixHint {
+      display: block;
+      line-height: 1.4;
+    }
+    @media (max-width: 620px) {
+      #quickWrap {
+        height: 32px;
+        padding: 0 2px 0 6px;
+      }
+      #quick {
+        width: clamp(62px, 19vw, 100px);
+      }
+      #quickWrap button {
+        width: 37px;
+        font-size: 11px;
+      }
+      #panel {
+        padding: 9px;
+      }
+      #panel .row button {
+        font-size: 11px;
+        padding: 6px 8px;
+      }
+      .strip {
+        gap: 5px;
+      }
+      #follow {
+        max-width: clamp(82px, 30vw, 130px);
+      }
+    }
+    @media (max-width: 720px) {
+      #stage {
+        overflow: visible;
+        margin-bottom: 49px;
+      }
+      .info {
+        bottom: auto;
+        top: calc(100% - 19px);
+        gap: 3px;
+      }
+      .info .row {
+        flex-wrap: nowrap;
+        max-width: 100%;
+      }
+      #note {
+        padding: 6px 3px;
+        max-width: 100%;
+      }
+      #follow {
+        min-width: 0;
+        max-width: 30vw;
+      }
+      .info button {
+        flex-shrink: 0;
+      }
+    }
+    #filterSongs {
+      display: block;
+      width: 100%;
+      padding: 10px;
+      margin-bottom: 13px;
+      background: #121314;
+      border: 1px solid #404244;
+      border-radius: 7px;
+      font-size: 13px;
+      color: #eee;
+    }
+    #stage #roll {
+      position: absolute;
+      inset: 54px 0 56px;
+      width: 100%;
+      height: calc(100% - 110px);
+      cursor: crosshair;
+    }
+    #tapRow {
+      margin: 0 0 12px;
+      background: #1e2021;
+      border-radius: 8px;
+      padding: 7px 10px;
+    }
+    #tapPad {
+      background: #ffce77;
+      touch-action: none;
+      color: #151619;
+      font-size: 15px;
+      min-width: 135px;
+      padding: 13px;
+    }
+    #tapStat {
+      font:
+        13px Consolas,
+        monospace;
+      flex: 1;
+      color: var(--teal);
+    }
+    @media (max-width: 720px) {
+      nav button {
+        padding: 7px 6px;
+        font-size: 11px;
+      }
+      #stage #roll {
+        inset: 50px 0 26px;
+        height: calc(100% - 76px);
+      }
+      #tapPad {
+        min-width: 86px;
+      }
+      #tapStat {
+        font-size: 11px;
+      }
+      #tapClear {
+        padding: 6px;
+      }
+      #tapToggle {
+        padding: 7px;
+      }
+      #time {
+        width: auto;
+      }
+    }
+    #notePanel {
+      padding: 10px 12px;
+      border: 1px solid #454443;
+      border-radius: 8px;
+      margin: 0 0 10px;
+      background: #202124;
+    }
+    #notePanel button,
+    #notePanel select {
+      padding: 6px 9px;
+    }
+    #noteTools {
+      margin-top: 7px;
+    }
+    #noteValue {
+      font:
+        13px Consolas,
+        monospace;
+      color: var(--teal);
+    }
+    #filterSongs {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      box-shadow:
+        0 -24px #191a1c,
+        0 4px 0 #191a1c;
+    }
+    @media (max-width: 560px) {
+      #techrow select {
+        max-width: 123px;
+      }
+      #techrow button {
+        padding: 7px 5px;
+      }
+    }
+    #techHand {
+      position: absolute;
+      right: 3%;
+      top: 59px;
+      max-width: 58%;
+      font:
+        600 12px Consolas,
+        monospace;
+      color: var(--teal);
+      background: #101314ea;
+      padding: 8px 10px;
+      border-radius: 6px;
+      pointer-events: none;
+    }
+    @media (max-width: 720px) {
+      #techHand {
+        top: auto;
+        bottom: 24px;
+        font-size: 10px;
+        max-width: 95%;
+        padding: 5px 7px;
+      }
+      header button,
+      header select {
+        font-size: 11px;
+        padding: 7px 6px;
+      }
+    }
+    #notice {
+      padding: 12px 18px;
+      color: var(--teal);
+      background: #192829;
+      overflow-wrap: anywhere;
+    }
+    #openScore {
+      color: #0d1011;
+      background: var(--teal);
+      border-color: var(--teal);
+      font-weight: 700;
+    }
+    header > .row {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    header #titlebox {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    aside button span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    #mix button {
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    @media (max-width: 980px) {
+      header > .row {
+        justify-content: flex-start;
+        gap: 5px;
+      }
+    }
+    @media (max-width: 470px) {
+      header > .row {
+        width: 100%;
+      }
+      header > .row button,
+      header > .row select {
+        padding: 7px 5px;
+      }
+      #sound {
+        max-width: 107px;
+      }
+      #follow {
+        max-width: 118px;
+      }
+    }
+    #agent {
+      font-size: 12px;
+      color: var(--teal);
+      white-space: nowrap;
+    }
+    #handoff textarea {
+      background: #101215;
+      color: #f7f3e9;
+      padding: 12px;
+      width: 100%;
+      font: 15px/1.4 Arial;
+      border: 1px solid #505359;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      min-height: 150px;
+    }
+    #handoff a {
+      margin-left: 12px;
+      color: var(--teal);
+    }
+    @media (max-width: 390px) {
+      footer {
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      #agent {
+        padding: 6px;
+      }
+    }
+  </style>
+  <body>
+    <main inert>
+      <aside>
+        <h2>
+          <span style="color: var(--a)">◢</span> STAGE <small> / LIVE</small>
+        </h2>
+        <input
+          type="search"
+          id="filterSongs"
+          placeholder="Search songs, bands, parts"
+          aria-label="Search library"
+        /><small id="noMatch" hidden>No matching songs</small>
+        <div id="list"></div>
+      </aside>
+      <article>
+        <div id="notice" role="status" hidden></div>
+        <header>
+          <select id="songs" aria-label="Song"></select>
+          <div id="titlebox">
+            <small id="by">STAGE</small>
+            <h1 id="name">Loading instruments…</h1>
+          </div>
+          <div class="row">
+            <input
+              type="file"
+              id="scoreFile"
+              accept=".gp,.gp3,.gp4,.gp5,.gpx"
+              hidden
+            /><button id="openScore">Open tab</button
+            ><button
+              id="drums"
+              title="Show drums and isolate the drum part"
+              hidden
+            >
+              Drums</button
+            ><select id="sound" aria-label="Sound">
+              <option>Simulation</option>
+              <option>Practice</option>
+              <option>Local recording</option></select
+            ><button id="feel" class="on" aria-pressed="true">Live tone</button
+            ><button id="help">About</button>
+          </div>
+        </header>
+        <div id="local" hidden>
+          <input type="file" id="file" accept="audio/*,video/mp4" /> Offset (s)
+          <input id="offset" type="number" step=".01" /><span id="msg"></span>
+        </div>
+        <div id="stage">
+          <canvas
+            id="roll"
+            hidden
+            aria-label="Band timeline, tap a part to follow it"
+          ></canvas>
+          <nav>
+            <div class="row">
+              <button id="wide" class="on">Full</button
+              ><button id="closeup">Frets</button><button id="pick">Pick</button
+              ><button id="band">Band</button>
+            </div>
+            <div class="row">
+              <button id="hands" class="on">Hands</button
+              ><button id="reset">Reset</button>
+            </div>
+          </nav>
+          <div id="techHand" hidden></div>
+          <div id="badge" hidden></div>
+          <div class="info">
+            <div class="row">
+              <select id="follow" aria-label="View instrument"></select
+              ><button
+                id="solo"
+                title="Isolate the selected instrument or bring back the band"
+              >
+                Solo</button
+              ><button id="mixer" aria-controls="panel" aria-expanded="false">
+                Mixer
+              </button>
+              <div id="quickWrap" hidden>
+                <input
+                  id="quick"
+                  type="range"
+                  aria-label="Volume"
+                  min="0"
+                  max="200"
+                  value="100"
+                /><button id="reading" title="Reset level to 100%">100%</button>
+              </div>
+            </div>
+            <span id="note"></span>
+          </div>
+        </div>
+        <section>
+          <div id="panel" hidden>
+            <div class="split">
+              <b>Instrument levels</b>
+              <div class="row">
+                <button id="resetLevels">Reset all</button
+                ><button id="doneLevels">Done</button>
+              </div>
+            </div>
+            <div id="faders"></div>
+            <small id="mixHint"></small>
+          </div>
+          <div class="row" id="drill" hidden>
+            <select id="fills" aria-label="Find drum passages"></select>
+            <div id="stems" class="row"></div>
+          </div>
+          <div id="techrow" class="row">
+            <select id="tech" aria-label="Find a technique"></select
+            ><button id="another">Next ↗</button
+            ><button id="plain" class="on">Expression on</button
+            ><button id="jam">Jam</button><button id="noteEdit">Note lab</button
+            ><button id="fingerGuide" class="on">Fingering</button>
+          </div>
+          <div id="notePanel" hidden>
+            <div class="split">
+              <b>Note lab</b
+              ><small>Pick a note on the tab or step with ◀ ▶</small
+              ><button id="noteDone">Done</button>
+            </div>
+            <div id="noteTools" class="row">
+              <select id="chosenNote" aria-label="Choose string"></select
+              ><span id="noteValue"></span><button id="pitchDn">−1</button
+              ><button id="pitchUp">+1</button
+              ><button id="noteShort">Shorter</button
+              ><button id="noteLong">Longer</button
+              ><button id="hearNote">Hear note</button
+              ><button id="noteUndo">Restore</button>
+            </div>
+            <small id="deadText" hidden
+              >Muted strike. Choose a pitched note.</small
+            >
+          </div>
+          <div id="pads" class="row" hidden>
+            <div id="padkeys" class="row"></div>
+            <button id="pinch" class="on">Pinch</button
+            ><button id="vib">Vibrato</button
+            ><small
+              >Hold a pad and drag ↑ bend / ↓ dive · or use keys + arrows</small
+            >
+          </div>
+          <div id="mix" class="row"></div>
+          <div class="split">
+            <div class="row">
+              <button id="play" disabled>Loading…</button
+              ><button id="prev" title="Previous note">|◀</button
+              ><button id="next" title="Next note">▶|</button>
+              <select id="speed" aria-label="Speed">
+                <option value=".25">0.25×</option>
+                <option value=".5">0.5×</option>
+                <option value=".75">0.75×</option>
+                <option value="1" selected>1×</option>
+              </select>
+              <button id="loop">Loop bar</button
+              ><button id="tapToggle">Tap along</button
+              ><small id="time"></small>
+            </div>
+            <label class="row"
+              ><small>DRIVE</small
+              ><input id="drive" type="range" value="47" aria-label="Drive"
+            /></label>
+          </div>
+          <div class="row" id="timeline">
+            <button id="restart" title="Start over">↺</button
+            ><select id="jump" aria-label="Passage"></select
+            ><input
+              id="seek"
+              type="range"
+              min="0"
+              value="0"
+              aria-label="Seek"
+            /><small id="meter"></small>
+          </div>
+          <div id="tapRow" hidden class="row">
+            <button id="tapPad">Tap • T</button><span id="tapStat"></span
+            ><button id="tapClear">Clear</button>
+          </div>
+          <div id="bars"></div>
+          <canvas id="tab" aria-label="Part timeline"></canvas>
+        </section>
+        <footer>
+          <span id="status"></span
+          ><button id="agent" type="button">Use with AI</button
+          ><span class="hint">DRAG TO ORBIT · SCROLL TO ZOOM</span
+          ><a
+            href="https://github.com/Cube3868/stage-live"
+            target="_blank"
+            rel="noopener"
+            >GitHub</a
+          >
+        </footer>
+      </article>
+    </main>
+    <dialog id="handoff" aria-labelledby="handoffTitle">
+      <form method="dialog"><button style="float: right">Close</button></form>
+      <h2 id="handoffTitle">Give Stage to your agent</h2>
+      <p>
+        Copy this into your coding agent. It can build the player and add a
+        folder of tabs you choose.
+      </p>
+      <textarea
+        rows="6"
+        id="prompt"
+        readonly
+        aria-label="Prompt for your agent"
+      >
+Set up Stage Live from https://github.com/Cube3868/stage-live. Read AGENTS.md, run the tests, and open the offline player with all four starter songs. Ask me which Guitar Pro files to add. Keep my files and personalized build local.</textarea>
+      <button id="copyPrompt" class="on">Copy prompt</button>
+      <a
+        href="https://github.com/Cube3868/stage-live/blob/main/AGENTS.md"
+        target="_blank"
+        rel="noopener"
+        >Agent guide</a
+      >
+    </dialog>
+    <dialog id="about">
+      <form method="dialog"><button style="float: right">Close</button></form>
+      <h2>Stage Live</h2>
+      <p>
+        Open tab reads Guitar Pro files (.gp3, .gp4, .gp5, .gpx, .gp). Drag and
+        drop also works. To play your own audio with the chart, switch
+        Simulation to Local recording.
+      </p>
+      <p>
+        Note lab pauses playback. Select a guitar or bass mark on the tab,
+        choose a string in a chord, then adjust the pitch or length. Changes
+        save in your browser when local storage is available. Restore returns
+        one note to its chart setting. Your audio files are unaffected.
+      </p>
+      <p>
+        Band shows every part in sync. Tap a label to follow that part or a note
+        to seek. Full returns to the 3D view. Tap along locks onto the selected
+        instrument. Hit T or the pad in time with the moving notes. Scoring
+        measures the accuracy of your taps, and skipped notes do not count as
+        misses.
+      </p>
+      <p>
+        Live tone uses alternate pick attacks, velocity layers, string damping,
+        amp and room processing. Click it to compare Classic tone. Fingering
+        shows an estimated finger number followed by its fret. 1 is index, 2
+        middle, 3 ring and 4 pinky. A barre holds more than one string. Pick
+        direction and plucking hand motions are inferred when absent from the
+        chart. In Jambi, overlapping bass voices and wide jumps use equivalent
+        frets on the D string to keep both pitches playable.
+      </p>
+      <p id="description"></p>
+      <p>
+        The instrument menu changes the view. Tap a channel below the stage to
+        mute or restore it. Solo follows the selected part. Mixer controls each
+        part from 0 to 200% and remembers your settings for this song in this
+        browser when local storage is available. Select an instrument for a
+        quick volume slider beside Solo. Tap its percentage to restore the
+        original level. Practice isolates it with the amp bypassed. Local
+        recording plays your own file instead of the mix. Use the offset to
+        match its start. It stays on your device.
+      </p>
+      <p>
+        Drums follows the main drum part and solos it in Simulation. Choose a
+        kit section to isolate its hits. Hands isolates stick strokes. Feet
+        isolates the kick and pedal hi-hat. All kit restores the kit, then Solo
+        brings the band back. Switch to guitar or bass to see the technique and
+        Jam controls. The passage finder ranks bars by hit counts. Brighter,
+        larger marks indicate accents. L and R are estimated sticking, K means
+        kick and H means hat pedal. Kit layout and samples are illustrative.
+      </p>
+      <p>
+        Find a technique jumps to a marked note. Use Next to see another.
+        Expression switches off the additional articulations. Jam lets you hold
+        a pad or its key and change pitch. Choose Pinch or Vibrato before
+        playing. The simulation estimates harmonic overtones and preserves half
+        frets at 50 cents. Local recording plays one mixed file and cannot
+        isolate instruments or apply articulations to it.
+      </p>
+      <p>
+        Click a bar or a mark on the timeline to seek. Space toggles playback
+        and the arrow keys step through attacks. Drag to rotate, shift-drag to
+        pan, and scroll to zoom. Half frets are quarter tones. × indicates a
+        muted hit.
+      </p>
+      <p>
+        Stage Live is MIT licensed. Score import uses
+        <a
+          href="https://github.com/CoderLine/alphaTab/tree/9f1aa10460df1b326123d28a2222f7b20d081e61"
+          >alphaTab 1.9.0</a
+        >
+        (MPL 2.0). Original demos by Cube3868. Charts opened with Open tab stay
+        on this device and clear on reload. Only mix settings and note
+        adjustments are saved locally.
+      </p>
+      <h3>Samples</h3>
+      <p>
+        Acoustic parts use
+        <a
+          href="https://github.com/freepats/spanish-classical-guitar"
+          target="_blank"
+          >FreePats Spanish classical guitar</a
+        >
+        by roberto@zenvoid.org, CC0. Cello section, upright piano and
+        glockenspiel from
+        <a href="https://versilian-studios.com/vsco-community/" target="_blank"
+          >Versilian Studios’ VSCO 2 Community Edition</a
+        >, CC0. The string pad uses cello samples. Keyboard and sampler parts
+        are approximations. Other charts are community arrangements. Tuning,
+        timing, effects, instrumentation and song lengths can differ from the
+        records.
+      </p>
+      <p>
+        FreePats’
+        <a href="https://github.com/freepats/electric-guitar-FSBS-direct"
+          >Fender guitar</a
+        >
+        and Andrea Biasior’s
+        <a href="https://github.com/freepats/electric-bass-YR">Yamaha RBX</a>
+        (CC0). Drum samples provided by DrumGizmo.org. Lars Muldjord’s
+        <a href="https://github.com/freepats/muldjordkit"
+          >MuldjordKit, FreePats edition</a
+        >
+        under
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+        Samples trimmed, normalized, resampled, mixed to mono and compressed.
+      </p>
+    </dialog>
+    <script>
+      /*BUNDLE*/
+    </script>
+  </body>
+</html>
