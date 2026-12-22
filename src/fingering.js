@@ -30,18 +30,14 @@ function planTrack(tr) {
       frets = notes
         .filter((e) => e[3] > 0 && e[5]?.a !== "tapping")
         .sort((a, b) => a[3] - b[3] || a[2] - b[2]);
-    // Ringing tails can overlap a jump to another position. Preserve the
-    // sound, but release a distant old contact instead of spanning two grips.
-    const attacks = frets.filter((e) => e[0] === time);
-    frets = frets.filter((e) => {
-      if (released.has(e)) return false;
-      if (e[0] === time) return true;
-      if (attacks.some((a) => Math.abs(fx(type, a[3]) - fx(type, e[3])) > 14)) {
-        released.add(e);
-        return false;
-      }
-      return true;
-    });
+    const available = frets.filter((e) => !released.has(e));
+    frets = playableGrip(
+      available,
+      time,
+      (e) => fx(type, e[3]),
+      fx(type, (prevRows[0]?.home ?? 4) + 1.5),
+    );
+    for (const e of available) if (!frets.includes(e)) released.add(e);
     let shapes = [];
     for (let e of frets) {
       let u = shapes.at(-1);

@@ -411,28 +411,28 @@ let shell = mat(0xebe8dc, 0.18),
   right = new T.Group();
 scene.add(hands);
 hands.add(right);
-function segment(parent, m, r) {
+function segment(parent, m, r, length) {
   let o = mesh(new T.CylinderGeometry(0.86, 1, 2, 12), m, 0, 0, 0, parent);
+  o.scale.set(r, length / 2 + 0.07, r * 0.92);
   return (a, b) => {
     let v = b.clone().sub(a);
     o.position.lerpVectors(a, b, 0.5);
-    o.scale.set(r, v.length() / 2 + 0.09, r * 0.92);
+
     o.quaternion.setFromUnitVectors(up, v.normalize());
   };
 }
-function digit(parent, w, m) {
+function digit(parent, w, lengths) {
   let bones = [
-      segment(parent, shell, w),
-      segment(parent, shell, w * 0.92),
-      segment(parent, m, w * 0.8),
+      segment(parent, shell, w, lengths[0]),
+      segment(parent, shell, w * 0.92, lengths[1]),
+      segment(parent, shell, w * 0.8, lengths[2]),
     ],
     joints = [1, 0.91, 0.86].map((r) =>
       oval(joint, 0, 0, 0, w * r * 1.02, w * r * 1.02, w * r * 1.02, parent),
     );
   let end = oval(shell, 0, 0, 0, w * 0.79, w * 0.79, w * 0.74, parent);
-  return (a, b, c, d, color) => {
-    end.position.copy(d);
-    let pts = [a, b, c, d];
+  return (pts) => {
+    end.position.copy(pts[3]);
     for (let i = 0; i < 3; i++) {
       joints[i].position.copy(pts[i]);
       bones[i](pts[i], pts[i + 1]);
@@ -454,15 +454,17 @@ function palm(parent, x, y, z, sign) {
   return p;
 }
 const left = palm(hands, 0, 0, 0, -1),
-  fingers = [0, 1, 2, 3].map((i) => digit(hands, 0.595 - i * 0.023, shell)),
-  thumb = digit(hands, 0.83, shell),
+  fingers = [0, 1, 2, 3].map((i) =>
+    digit(hands, 0.595 - i * 0.023, fretBones[i]),
+  ),
+  thumb = digit(hands, 0.83, fretThumbBones),
   tips = [0, 1, 2, 3].map(() => oval(acc[0], 0, 0, 0, 0.45, 0.48, 0.42, hands));
 let palmR = palm(right, -2.85, 4.45, 3.83, 1);
 palmR.rotation.z = 0.46;
 const rightDigits = [0, 1, 2, 3].map((i) =>
-    digit(right, 0.604 - i * 0.044, shell),
+    digit(right, 0.604 - i * 0.044, pickBones[i]),
   ),
-  rightThumb = digit(right, 0.75, shell);
+  rightThumb = digit(right, 0.75, pickThumbBones);
 let blade = new T.Shape();
 blade.moveTo(0, 0);
 blade.bezierCurveTo(-0.42, 0.37, -1.42, 1.02, -1.58, 1.94);

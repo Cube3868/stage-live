@@ -59,13 +59,23 @@ function smooth(u) {
 }
 // Evaluate motion in score time, including when scrubbing or looping.
 // Open notes leave the wrist in place until the next fretted shape.
+// An open or distant grace note rings while the hand prepares the main
+// fret. Keep its pitch sweep on the string, away from the wrist trajectory.
+function graceLead(e) {
+  const grace = e[5]?.g;
+  if (bypass || grace == null || (grace > 0 && Math.abs(grace - e[3]) <= 4))
+    return 0;
+  return Math.min(48, e[1]);
+}
 function anchorFor(frame, time) {
   let sum = 0,
     count = 0;
   for (let i = 0; i < 4; i++) {
     const g = frame.slots[i];
     if (!g) continue;
-    sum += contact(g.a[0], k, time)[0] - (1.5 - i) * 1.52;
+    const e = g.a[0];
+    sum +=
+      contact(e, k, Math.max(time, e[0] + graceLead(e)))[0] - (1.5 - i) * 1.52;
     count++;
   }
   return count ? sum / count : fx(k, frame.home + 1.4);
@@ -108,8 +118,7 @@ function digitPose(i, mid, manual) {
     3.03 + 0.21 * Math.sin(i),
   );
   let q = rest.clone(),
-    bar = 0,
-    tail = q.clone();
+    bar = 0;
   if (g || h) {
     const first = g?.a[0],
       next = h?.a[0],
@@ -138,17 +147,17 @@ function digitPose(i, mid, manual) {
 
     const airborne = g && h ? hover * (1 - u) : g ? lift : 0;
     // For long rests, return to a relaxed curl near the moving wrist.
-    const point = (group, last) => {
+    const point = (group) => {
       if (!group) return rest.clone();
-      let v = position(last ? group.a.at(-1) : group.a[0]);
-      v.z = 1.57;
-      return v;
+      const e = group.a[0],
+        lead = graceLead(e);
+      const [x, pull] = contact(e, k, Math.max(pos, e[0] + lead));
+      const lift = lead ? 1 - smooth((pos - e[0]) / lead) : 0;
+      return V(x, sy(k, e[2], x) + pull, 1.57 + lift);
     };
-    const blend = (last) =>
-      point(g, last).lerp(rest, hover).lerp(point(h, last), u);
-    q = blend(false);
+    q = point(g).lerp(rest, hover).lerp(point(h), u);
     bar = mix(g?.a.length > 1 ? 1 - hover : 0, h?.a.length > 1 ? 1 : 0, u);
-    if (bar) tail = blend(true);
+
     if (g && h && !same && !slide)
       q.z += Math.sin(u * Math.PI) * 0.77 * (1 - airborne);
     if (g && h && gap > 0) q.z += 0.44 * lift * (1 - hover) * (1 - u);
@@ -165,9 +174,7 @@ function digitPose(i, mid, manual) {
     q.lerp(rest, curl);
     bar *= 1 - curl;
   }
-  const joint = V(q.x - 0.1 * (1.5 - i), q.y - 0.42, Math.max(q.z + 1.6, 3.25));
-  if (bar) joint.lerp(V(tail.x, tail.y - 0.42, q.z + 0.17), bar);
-  return { q, joint };
+  return { q, bar };
 }
 
 function articulation(frame) {
@@ -307,19 +314,17 @@ function pickHand(manual) {
   for (let i = 0; i < 4; i++) {
     const base = 0.64 - i * 1.26;
     const q = pickingFinger(p, i, base).lerp(pickingFinger(n, i, base), u);
-    // The knuckle follows the working finger as it extends.
-    rightDigits[i](
-      V(base - 0.77, 2.94 - 0.25 * i, 3.98),
-      V(mix(base + 0.68, q.x, 0.39), 1.6 - 0.3 * i, 3.52),
-      V(q.x + 0.19, q.y - 0.7, q.z + 1.37),
-      q,
-    );
+    const root = V(base - 0.77, 2.94 - 0.25 * i, 3.98);
+    const pole = V(0, q.z - root.z, root.y - q.y);
+    rightDigits[i](solveDigit(root, q, pole, pickBones[i]));
   }
   rightThumb(
-    V(1.15, 4.83, 3.85),
-    V(2.96, 3.16, 3.13),
-    V(2.71, 1.83, 1.8),
-    pickingThumb(p).lerp(pickingThumb(n), u),
+    solveDigit(
+      V(1.15, 4.83, 3.85),
+      pickingThumb(p).lerp(pickingThumb(n), u),
+      V(1, 0, 0),
+      pickThumbBones,
+    ),
   );
   return x;
 }
@@ -347,35 +352,69 @@ function playStrings(model) {
   const manual = jam ? A : null;
   const delta = pos - e[0],
     y = cy(k);
-  const mid = manual ? anchorFor(A, pos) : trackCenter(wristAt, pos, 55);
+  const anchorX = manual ? anchorFor(A, pos) : wristAt(pos);
+  const mid = manual
+    ? anchorX
+    : clamp(trackCenter(wristAt, pos, 55), anchorX - 2.35, anchorX + 2.35);
   const prev = idx < 0 ? [] : A.notes.filter((a) => pos - a[0] < ringFor(a));
   hands.visible = $("hands").classList.contains("on");
-  left.position.set(mid + 0.14, y - 6.08, -0.9);
-  left.rotation.z =
+  const poses = fingers.map((_, i) => digitPose(i, mid, manual));
+  // Rotate the row of knuckles with the palm. Reach around the neck a
+  // little farther for bass strings and draw back for the treble strings.
+  const tilt =
     -0.05 +
     (manual
       ? 0
       : clamp((wristAt(pos - 44) - wristAt(pos + 44)) * 0.012, -0.12, 0.12));
+  let weight = 0.6,
+    offset = 0;
+  for (const { q } of poses) {
+    const pressure = smooth((3.1 - q.z) / 1.5);
+    weight += pressure;
+    offset += pressure * (q.y - y);
+  }
+  const baseY = y - 4.7 + clamp((0.61 * offset) / weight, -1, 1);
+  const roots = poses.map((_, i) => {
+    const across = (1.5 - i) * 1.47;
+    return V(
+      mid + across * Math.cos(tilt),
+      baseY + across * Math.sin(tilt),
+      0.13,
+    );
+  });
+  const shift = wristShift(
+    roots,
+    poses.map((p) => p.q),
+  );
+  const center = mid + shift;
+  left.position.set(
+    center + 2.14 * Math.sin(tilt),
+    baseY - 2.14 * Math.cos(tilt),
+    -0.9,
+  );
+  left.rotation.z = tilt;
   thumb(
-    V(mid + 2.6, y - 4.2, -0.51),
-    V(mid + 3.1, y - 2.42, -2.75),
-    V(mid + 2.05, y + 0.03, -2.47),
-    V(mid + 0.92, y + 1.48, -1.93),
+    solveDigit(
+      V(center + 2.6, baseY - 0.32, -0.51),
+      V(center + 0.92, y + 1.48, -1.93),
+      V(0.65, 0, -1),
+      fretThumbBones,
+    ),
   );
   fingers.forEach((finger, i) => {
-    const g = A.slots[i];
-    const { q, joint } = digitPose(i, mid, manual);
-    const down = g && g.a.some((n) => prev.includes(n)) && q.z < 2;
-    const root = V(mid + (1.5 - i) * 1.47, y - 3.94, -0.02);
-    let v = joint.clone().sub(root),
-      length = v.length();
-    let normal = V(-0.14 * (1.5 - i), -v.z, v.y).normalize();
-    let arc = Math.sqrt(
-      Math.max(0.4, (i === 3 ? 3.83 : 4.11) ** 2 - (length * 0.5) ** 2),
-    );
-    let bend = root.clone().lerp(joint, 0.54).addScaledVector(normal, arc);
-    bend.z = Math.max(2.6, bend.z);
-    finger(root, bend, joint, q);
+    const g = A.slots[i],
+      { q: goal, bar } = poses[i],
+      root = roots[i];
+    root.x += shift;
+    const pole = V(0, root.z - goal.z, goal.y - root.y);
+    const chain = solveDigit(root, goal, pole, fretBones[i], bar);
+    finger(chain);
+    const [, , joint, q] = chain;
+    const down =
+      g &&
+      g.a.some((n) => prev.includes(n)) &&
+      q.z < 2 &&
+      q.distanceTo(goal) < 0.35;
     let pin = fingerPins[i];
     pin.visible =
       view === 1 && !!down && $("fingerGuide").classList.contains("on");
